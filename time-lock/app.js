@@ -1037,6 +1037,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------------- boot ---------------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;
+  // when a new version takes over, reload once so the new files show (not on the very first visit)
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadSW || reloaded || !$('#focus').hidden || !$('#sheet').hidden) return;
+    reloaded = true; location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 const q = new URLSearchParams(location.search).get('go');

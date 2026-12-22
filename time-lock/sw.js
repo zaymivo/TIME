@@ -1,12 +1,13 @@
 /* TIME LOCK service worker: works offline, opens the app from a reminder. */
-const CACHE = 'timelock-v3';
+const CACHE = 'timelock-v4';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png',
   'fonts/Inter-Regular.woff2', 'fonts/Inter-SemiBold.woff2', 'fonts/Inter-Bold.woff2',
   'fonts/InterDisplay-Bold.woff2', 'fonts/InterDisplay-Black.woff2', 'fonts/Caladea-Italic.woff2'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's own HTTP cache, so an update always gets the new files
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
