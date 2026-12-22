@@ -131,7 +131,25 @@ const SFX = {
   lock() { noise(.09, .5, 0, 700); tone(120, .22, 'sine', .32); noise(.035, .35, .1, 3400); tone(2000, .05, 'square', .05, .1); },
   chime() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 1, 'sine', .11, i * .09)); },
   level() { [392, 523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 1.3, 'triangle', .09, i * .08)); },
-  nope() { tone(190, .16, 'sawtooth', .06); tone(150, .22, 'sawtooth', .06, .11); }
+  nope() { tone(190, .16, 'sawtooth', .06); tone(150, .22, 'sawtooth', .06, .11); },
+  boom() { // deep hit when the clock starts: a falling sub tone, a dull thud and a high shimmer
+    if (!S.settings.sound) return; const a = ac(); if (!a) return;
+    const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(38, t + 1.1);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.55, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + 1.4);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + 1.5);
+    noise(.4, .35, 0, 260); tone(1568, 1.6, 'sine', .035, .06); tone(2093, 1.4, 'sine', .02, .12);
+  },
+  windup() { // a ratchet that starts fast and slows down, in step with the spinning hands
+    let t = .05, i = 0;
+    while (t < 2.7 && i < 70) {
+      const k = t / 2.7;
+      noise(.022, .16 + .14 * k, t, i % 2 ? 2400 : 3300); tone(i % 2 ? 1050 : 1350, .03, 'sine', .02 + .02 * k, t);
+      t += .026 + .62 * k ** 2.4; i++;
+    }
+  },
+  roll(k) { tone(1500 - 700 * k, .028, 'square', .016); }, // counter digits rolling
+  land() { tone(98, .7, 'sine', .32); noise(.18, .22, 0, 420); tone(784, 1.2, 'sine', .07, .05); tone(1175, 1.1, 'sine', .04, .1); }
 };
 let audioOn = false;
 function unlockAudio() {
@@ -239,7 +257,8 @@ function clockLoop() {
     if (!clocks.length) return;
     const sec = new Date().getSeconds();
     if (sec !== lastSec) {
-      if (lastSec !== -1 && audioOn && ticking() && $('#focus').hidden && document.visibilityState === 'visible') SFX.clock(sec % 2);
+      const spinning = clocks.some(c => c.dataset.spin && Date.now() - +c.dataset.spin < 2800);
+      if (lastSec !== -1 && !spinning && audioOn && ticking() && $('#focus').hidden && document.visibilityState === 'visible') SFX.clock(sec % 2);
       lastSec = sec;
     }
     for (const c of clocks) {
@@ -864,7 +883,17 @@ function mountYou() {
 }
 
 /* ---------------- FIRST OPEN: the pledge ---------------- */
+/* opening splash: phones only allow sound after a tap, so the first tap starts the clock */
+function splash(next) {
+  const g = $('#gate'); g.hidden = false; g.classList.add('splash');
+  g.innerHTML = `<button class="tapzone" data-act="begin" data-next="${next}" aria-label="Tap to start the clock">
+    <span class="ring"><svg viewBox="0 0 64 64"><use href="#i-mark"/></svg></span>
+    <span class="tl">TIME LOCK</span>
+    <span class="tap">Tap to start the clock</span>
+    <span class="hint2"><svg viewBox="0 0 24 24"><use href="#i-sound"/></svg>Sound on</span></button>`;
+}
 function gate(step = 1) {
+  $('#gate').classList.remove('splash');
   const g = $('#gate'); g.hidden = false;
   if (step === 1) {
     g.innerHTML = `<div class="inner"><div class="clockwrap">${clockSVG('gk', null, true).replace('class="clock"', 'class="clock bigclock"')}${sndBtn()}</div>
@@ -873,7 +902,18 @@ function gate(step = 1) {
       <button class="btn pri block" style="margin-top:26px" data-act="gate2">Use them</button></div>`;
     clockLoop();
     let n = 86400; const t0 = performance.now();
-    const f = now => { const el = $('#gsec'); if (!el) return; const k = Math.min(1, (now - t0) / 1800); n = Math.round(86400 - (86400 - secsLeftToday()) * (1 - (1 - k) ** 3)); el.textContent = n.toLocaleString(); if (k < 1) requestAnimationFrame(f); else { el.dataset.live = '1'; el.nextElementSibling.textContent = 'seconds left today.'; $('#gpre').textContent = 'Right now, you have'; } };
+    let lastRoll = 0;
+    const f = now => {
+      const el = $('#gsec'); if (!el) return;
+      const k = Math.min(1, (now - t0) / 1800);
+      n = Math.round(86400 - (86400 - secsLeftToday()) * (1 - (1 - k) ** 3)); el.textContent = n.toLocaleString();
+      if (k < 1 && now - lastRoll > 45 + 120 * k * k) { lastRoll = now; if (audioOn) SFX.roll(k); }
+      if (k < 1) requestAnimationFrame(f);
+      else {
+        el.dataset.live = '1'; el.classList.add('landed'); el.nextElementSibling.textContent = 'seconds left today.'; $('#gpre').textContent = 'Right now, you have';
+        if (audioOn) SFX.land(); buzz([20, 30, 60]);
+      }
+    };
     requestAnimationFrame(f);
   } else if (step === 2) {
     g.innerHTML = `<div class="inner"><span class="rule rg">Before you start</span>
@@ -994,7 +1034,15 @@ const ACT = {
   },
   reset: () => openSheet(`<span class="rule rc">Erase</span><h2>Erase everything?</h2><p class="sub">Your locks, streak and history are deleted from this phone. This can\u2019t be undone.</p>
     <div class="acts"><button class="btn pri" data-close>Keep my data</button><button class="btn ghost" style="color:#FF7A8C" data-act="resetok">Erase everything</button></div>`),
-  resetok: () => { try { localStorage.removeItem(KEY); } catch (e) {} S = defaults(); closeSheet(); schedule(); gate(1); },
+  resetok: () => { try { localStorage.removeItem(KEY); } catch (e) {} S = defaults(); closeSheet(); schedule(); splash('gate'); },
+  begin: el => {
+    unlockAudio(); endHint(); buzz([10, 40, 30]);
+    SFX.boom();
+    if (el.dataset.next === 'gate') { gate(1); SFX.windup(); return; }
+    const g = $('#gate'); g.hidden = true; g.innerHTML = ''; g.classList.remove('splash');
+    render();
+    const c = $('svg[data-clock]'); if (c) { c.dataset.spin = String(Date.now()); SFX.windup(); }
+  },
   gate2: () => { ac(); SFX.tap(); gate(2); },
   gatedone: () => {
     S.name = ($('#gname')?.value || '').trim().slice(0, 24); S.pledged = true; save();
@@ -1047,6 +1095,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 const q = new URLSearchParams(location.search).get('go');
 go(q || (S.pledged && !upcoming().length && !taskOn(today()) ? 'plan' : 'today'));
-if (!S.pledged) gate(1);
+if (!S.pledged) splash('gate');
+else if (ticking()) splash('app'); // returning: one tap starts the clock with sound (mute the clock to skip this)
 schedule();
 })();

@@ -1,5 +1,5 @@
 /* TIME LOCK service worker: works offline, opens the app from a reminder. */
-const CACHE = 'timelock-v4';
+const CACHE = 'timelock-v5';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png',
   'fonts/Inter-Regular.woff2', 'fonts/Inter-SemiBold.woff2', 'fonts/Inter-Bold.woff2',
