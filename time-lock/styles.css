@@ -113,8 +113,9 @@ input[type=time]::-webkit-calendar-picker-indicator,input[type=date]::-webkit-ca
 .snd[aria-pressed=true]{color:var(--gold)}
 .snd.hint span{display:inline}
 .snd.hint{border-color:var(--gold);animation:pulse 1.6s ease-in-out infinite}
-#gate .clockwrap{width:max-content;margin:0 auto}
-#gate .snd{right:-56px}
+#gate .clockwrap{display:flex;flex-direction:column;align-items:center;margin:0 auto 14px}
+#gate .clockwrap .bigclock{margin-bottom:10px}
+#gate .snd{position:static}
 .count{text-align:center;margin-top:2px}
 .count .big{font:900 clamp(40px,12vw,56px)/1 var(--disp);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .count .cap{color:var(--mute);font-size:14px;margin-top:4px}

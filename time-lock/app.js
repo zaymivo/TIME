@@ -139,16 +139,15 @@ function unlockAudio() {
   if (a.state === 'running') { markAudio(); return; }
   a.resume().then(markAudio).catch(() => {});
 }
-function markAudio() {
-  if (audioOn) return; audioOn = true;
-  $$('.snd').forEach(b => b.classList.remove('hint'));
-}
+let hintDone = false; // the "Tap for sound" hint shows until the first tap anywhere
+function markAudio() { audioOn = true; }
+function endHint() { if (hintDone) return; hintDone = true; $$('.snd').forEach(b => b.classList.remove('hint')); }
 addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
 addEventListener('keydown', unlockAudio, { capture: true });
 const ticking = () => S.settings.sound && S.settings.clock;
 function sndBtn() {
   const on = ticking();
-  return `<button class="snd${on && !audioOn ? ' hint' : ''}" data-act="clocksnd" aria-pressed="${on}" aria-label="${on ? 'Mute the clock' : 'Play the clock sound'}"><svg viewBox="0 0 24 24"><use href="${on ? '#i-sound' : '#i-mute'}"/></svg><span>Tap for sound</span></button>`;
+  return `<button class="snd${on && !hintDone ? ' hint' : ''}" data-act="clocksnd" aria-pressed="${on}" aria-label="${on ? 'Mute the clock' : 'Play the clock sound'}"><svg viewBox="0 0 24 24"><use href="${on ? '#i-sound' : '#i-mute'}"/></svg><span>Tap for sound</span></button>`;
 }
 function buzz(p) { if (S.settings.haptics && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } }
 
@@ -923,6 +922,7 @@ const ACT = {
     $('#sent').innerHTML = sentence();
   },
   clocksnd: el => {
+    if (ticking() && !hintDone) { endHint(); unlockAudio(); SFX.clock(0); toast('Clock sound on'); return; }
     const on = !ticking();
     S.settings.clock = on; if (on) S.settings.sound = true; save();
     unlockAudio(); if (on) SFX.clock(0);
@@ -1003,6 +1003,7 @@ const ACT = {
   }
 };
 document.addEventListener('click', e => {
+  if (!hintDone && !e.target.closest('.snd')) endHint();
   if (e.target.closest('[data-close]')) { closeSheet(); return; }
   const tb = e.target.closest('#tabs button'); if (tb) { SFX.tap(); buzz(8); go(tb.dataset.go); return; }
   const el = e.target.closest('[data-act]');
