@@ -54,14 +54,17 @@ if new != old:
 # push only for a genuinely new video, never on the very first run
 is_new = bool(new.get('id')) and bool(old) and new.get('id') != old.get('id')
 key, app_id = os.environ.get('ONESIGNAL_REST_KEY', '').strip(), config_value('oneSignalAppId')
-if force and new.get('id'):
+site = 'https://zaymivo.github.io/TIME/time-lock/'
+if force or is_new:
+    if new.get('id'):
+        body = {'headings': {'en': 'New from Zaymivo'}, 'contents': {'en': new['title']}, 'url': new['url'],
+                'chrome_web_image': 'https://i.ytimg.com/vi/%s/maxresdefault.jpg' % new['id']}
+    else:  # test alert before the first video exists
+        body = {'headings': {'en': 'TIME LOCK'}, 'contents': {'en': 'Alerts are working. You will hear about every new Zaymivo video.'}, 'url': site}
+    body.update({'app_id': app_id, 'target_channel': 'push', 'included_segments': ['Total Subscriptions'],
+                 'chrome_web_icon': site + 'icons/icon-192.png'})
     is_new = True
 if is_new and key and app_id:
-    site = 'https://zaymivo.github.io/TIME/time-lock/'
-    body = {'app_id': app_id, 'target_channel': 'push', 'included_segments': ['Total Subscriptions'],
-            'headings': {'en': 'New from Zaymivo'}, 'contents': {'en': new['title']},
-            'url': new['url'], 'chrome_web_icon': site + 'icons/icon-192.png',
-            'chrome_web_image': 'https://i.ytimg.com/vi/%s/maxresdefault.jpg' % new['id']}
     res = get('https://api.onesignal.com/notifications?c=push', data=json.dumps(body).encode(),
               headers={'Authorization': 'Key ' + key, 'Content-Type': 'application/json'})
     print('Push sent:', res[:300])
