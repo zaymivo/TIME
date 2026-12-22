@@ -31,7 +31,7 @@ function defaults() {
   return {
     v: 1, pledged: false, name: '', tasks: [], tomorrows: 0, focusMin: 0, seenVideo: '', levelSeen: 0,
     bannerSeen: '', installHidden: false, draft: null,
-    settings: { nudge: '', remind: false, sound: true, haptics: true }
+    settings: { nudge: '', remind: false, sound: true, haptics: true, clock: true }
   };
 }
 function load() {
@@ -124,11 +124,32 @@ function noise(d, vol, delay, freq) {
 const SFX = {
   tap() { tone(880, .05, 'sine', .05); },
   tick() { tone(2300, .025, 'square', .025); },
+  clock(odd) { // mechanical tick-tock: a click of filtered noise plus a tiny wooden ping
+    noise(.03, odd ? .28 : .34, 0, odd ? 2300 : 3300);
+    tone(odd ? 1050 : 1350, .045, 'sine', .035);
+  },
   lock() { noise(.09, .5, 0, 700); tone(120, .22, 'sine', .32); noise(.035, .35, .1, 3400); tone(2000, .05, 'square', .05, .1); },
   chime() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, 1, 'sine', .11, i * .09)); },
   level() { [392, 523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => tone(f, 1.3, 'triangle', .09, i * .08)); },
   nope() { tone(190, .16, 'sawtooth', .06); tone(150, .22, 'sawtooth', .06, .11); }
 };
+let audioOn = false;
+function unlockAudio() {
+  const a = ac(); if (!a) return;
+  if (a.state === 'running') { markAudio(); return; }
+  a.resume().then(markAudio).catch(() => {});
+}
+function markAudio() {
+  if (audioOn) return; audioOn = true;
+  $$('.snd').forEach(b => b.classList.remove('hint'));
+}
+addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+addEventListener('keydown', unlockAudio, { capture: true });
+const ticking = () => S.settings.sound && S.settings.clock;
+function sndBtn() {
+  const on = ticking();
+  return `<button class="snd${on && !audioOn ? ' hint' : ''}" data-act="clocksnd" aria-pressed="${on}" aria-label="${on ? 'Mute the clock' : 'Play the clock sound'}"><svg viewBox="0 0 24 24"><use href="${on ? '#i-sound' : '#i-mute'}"/></svg><span>Tap for sound</span></button>`;
+}
 function buzz(p) { if (S.settings.haptics && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } }
 
 /* ---------------- small UI helpers ---------------- */
@@ -213,9 +234,15 @@ function clockSVG(id, task, spin) {
 let clockRaf = 0;
 function clockLoop() {
   cancelAnimationFrame(clockRaf);
+  let lastSec = -1;
   const f = () => {
     const clocks = $$('svg[data-clock]');
     if (!clocks.length) return;
+    const sec = new Date().getSeconds();
+    if (sec !== lastSec) {
+      if (lastSec !== -1 && audioOn && ticking() && $('#focus').hidden && document.visibilityState === 'visible') SFX.clock(sec % 2);
+      lastSec = sec;
+    }
     for (const c of clocks) {
       const id = c.dataset.clock;
       let n = new Date();
@@ -271,7 +298,7 @@ function vToday() {
   const title = !t ? (nxt ? 'Next lock is set.' : 'Nothing locked yet.') : t.doneAt ? 'You showed up.' : passed ? 'It\u2019s time.' : 'Locked in.';
   let h = `<section><p class="sub">${greet()}${S.name ? ', ' + esc(S.name) : ''} · ${esc(fmtDayLong(T))}</p><h1 class="h">${title}</h1></section>`;
   h += yesterdayBanner(st);
-  if (!t || !t.doneAt) h += `<section class="clockwrap">${clockSVG('ck', shown)}</section><section class="count" data-count="${shown ? shown.id : ''}"></section>`;
+  if (!t || !t.doneAt) h += `<section class="clockwrap">${clockSVG('ck', shown)}${sndBtn()}</section><section class="count" data-count="${shown ? shown.id : ''}"></section>`;
 
   if (t && t.doneAt) {
     const tm = taskOn(addDays(T, 1));
@@ -804,7 +831,8 @@ function vYou() {
     <div style="margin-top:10px">
       <div class="toggle"><span><b>Reminders</b><small>10 minutes before and on time, from this phone</small></span><button class="sw" role="switch" aria-checked="${remOn}" data-act="remindset" aria-label="Reminders"></button></div>
       <div class="toggle"><span><b>Morning nudge</b><small>A daily check-in at a time you pick</small></span><input type="time" id="s-nudge" value="${esc(s.nudge)}" style="width:132px;min-height:44px" aria-label="Morning nudge time"></div>
-      <div class="toggle"><span><b>Sounds</b><small>Clock ticks and the lock click</small></span><button class="sw" role="switch" aria-checked="${s.sound}" data-act="set" data-k="sound" aria-label="Sounds"></button></div>
+      <div class="toggle"><span><b>Clock ticking</b><small>The clock ticks while it's on screen</small></span><button class="sw" role="switch" aria-checked="${s.clock}" data-act="set" data-k="clock" aria-label="Clock ticking"></button></div>
+      <div class="toggle"><span><b>Sounds</b><small>All sounds: ticks, the lock click, chimes</small></span><button class="sw" role="switch" aria-checked="${s.sound}" data-act="set" data-k="sound" aria-label="Sounds"></button></div>
       <div class="toggle"><span><b>Vibration</b><small>On Android phones</small></span><button class="sw" role="switch" aria-checked="${s.haptics}" data-act="set" data-k="haptics" aria-label="Vibration"></button></div>
     </div>
     <p class="note">Phone reminders work while TIME LOCK is open or in the background. For alarms that never miss, add each lock to your calendar.</p>
@@ -840,7 +868,7 @@ function mountYou() {
 function gate(step = 1) {
   const g = $('#gate'); g.hidden = false;
   if (step === 1) {
-    g.innerHTML = `<div class="inner">${clockSVG('gk', null, true).replace('class="clock"', 'class="clock bigclock"')}
+    g.innerHTML = `<div class="inner"><div class="clockwrap">${clockSVG('gk', null, true).replace('class="clock"', 'class="clock bigclock"')}${sndBtn()}</div>
       <p class="sub" id="gpre">Every day, you get</p><div class="sec" id="gsec">86,400</div><h1 style="margin-top:6px">seconds.</h1>
       <p class="sub">Same as everyone. You can\u2019t save them. You can\u2019t buy more.</p>
       <button class="btn pri block" style="margin-top:26px" data-act="gate2">Use them</button></div>`;
@@ -893,6 +921,12 @@ const ACT = {
     const inp = $('#f-' + f); if (inp) inp.value = d[f];
     $$(`.chip[data-f="${f}"]`).forEach(c => c.setAttribute('aria-pressed', c.dataset.v === d[f]));
     $('#sent').innerHTML = sentence();
+  },
+  clocksnd: el => {
+    const on = !ticking();
+    S.settings.clock = on; if (on) S.settings.sound = true; save();
+    unlockAudio(); if (on) SFX.clock(0);
+    el.outerHTML = sndBtn(); toast(on ? 'Clock sound on' : 'Clock muted');
   },
   someday: el => { shake(el); SFX.nope(); buzz([40, 30, 40]); toast('\u201cSomeday\u201d is not a day of the week.'); },
   start: el => startFocus(el.dataset.id, 2),

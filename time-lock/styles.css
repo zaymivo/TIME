@@ -107,6 +107,14 @@ input[type=time]::-webkit-calendar-picker-indicator,input[type=date]::-webkit-ca
 .clock .arc{fill:none;stroke-linecap:round;filter:drop-shadow(0 0 8px var(--ac))}
 .clock .lockpin{filter:drop-shadow(0 0 6px var(--ac))}
 .clock text{font:700 9px var(--ui);fill:var(--faint)}
+.snd{position:absolute;right:2px;top:2px;display:flex;align-items:center;gap:6px;min-height:44px;min-width:44px;padding:0 12px;border-radius:99px;background:rgba(14,18,38,.75);border:1px solid var(--line);color:var(--mute);font-size:13px;font-weight:600}
+.snd svg{width:20px;height:20px;flex:none}
+.snd span{display:none}
+.snd[aria-pressed=true]{color:var(--gold)}
+.snd.hint span{display:inline}
+.snd.hint{border-color:var(--gold);animation:pulse 1.6s ease-in-out infinite}
+#gate .clockwrap{width:max-content;margin:0 auto}
+#gate .snd{right:-56px}
 .count{text-align:center;margin-top:2px}
 .count .big{font:900 clamp(40px,12vw,56px)/1 var(--disp);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .count .cap{color:var(--mute);font-size:14px;margin-top:4px}
