@@ -1,5 +1,9 @@
-/* TIME LOCK service worker: works offline, opens the app from a reminder. */
-const CACHE = 'timelock-v5';
+/* TIME LOCK service worker: works offline, opens the app from a reminder, receives push alerts. */
+try { importScripts('config.js'); } catch (e) {}
+if (self.TIMELOCK_CONFIG && /^[0-9a-f-]{36}$/i.test(self.TIMELOCK_CONFIG.oneSignalAppId || '')) {
+  try { importScripts('https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js'); } catch (e) {}
+}
+const CACHE = 'timelock-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/badge-96.png',
   'fonts/Inter-Regular.woff2', 'fonts/Inter-SemiBold.woff2', 'fonts/Inter-Bold.woff2',
@@ -25,6 +29,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(req, copy)); return r; })));
 });
 self.addEventListener('notificationclick', e => {
+  if (!(e.notification.data && e.notification.data.tl)) return; // push alerts are opened by OneSignal
   e.notification.close();
   const target = (e.notification.data && e.notification.data.url) || './';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {

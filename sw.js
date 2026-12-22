@@ -1,4 +1,11 @@
-const C='timelock-v1',FILES=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)));self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(fetch(e.request).then(r=>{const cp=r.clone();caches.open(C).then(c=>c.put(e.request,cp)).catch(()=>{});return r}).catch(()=>caches.match(e.request)))});
+/* The old TIME LOCK lived here. This worker removes itself and its saved files,
+   and sends open pages to the new app at ./time-lock/. */
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    await caches.delete('timelock-v1');
+    await self.registration.unregister();
+    const list = await self.clients.matchAll({ type: 'window' });
+    for (const c of list) { try { if (!new URL(c.url).pathname.includes('/time-lock/')) c.navigate('./time-lock/'); } catch (e) {} }
+  })());
+});

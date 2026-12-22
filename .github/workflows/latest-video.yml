@@ -1,0 +1,39 @@
+name: Latest Zaymivo video
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'   # every 30 minutes
+  workflow_dispatch:
+    inputs:
+      test_push:
+        description: 'Send a test alert for the newest video'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: latest-video
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the channel feed
+        env:
+          ONESIGNAL_REST_KEY: ${{ secrets.ONESIGNAL_REST_KEY }}
+          FORCE_TEST: ${{ inputs.test_push && '1' || '0' }}
+        run: python3 .github/scripts/latest_video.py
+      - name: Save latest.json
+        run: |
+          if [ -n "$(git status --porcelain time-lock/latest.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add time-lock/latest.json
+            git commit -m "Latest Zaymivo video"
+            git push
+          fi

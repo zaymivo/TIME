@@ -4,7 +4,7 @@
 (() => {
 'use strict';
 
-const CFG = window.TIMELOCK_CONFIG || {};
+const CFG = self.TIMELOCK_CONFIG || {};
 const KEY = 'timelock.v1';
 const PLEDGE = 'I will not waste my time';
 const BANNED = /\b(some ?day|later|eventually|one day|tomorrow|kal)\b/i;
@@ -375,22 +375,86 @@ function channelLink() {
   const u = (CFG.channelUrl || '').trim();
   return /^https:\/\//.test(u) ? u + (u.includes('?') ? '&' : '?') + 'sub_confirmation=1' : '';
 }
+
+/* ---------------- new videos + push alerts ----------------
+   latest.json is written every hour by the GitHub Action in .github/workflows/latest-video.yml,
+   which reads the channel's public YouTube feed. Push alerts go out through OneSignal once
+   oneSignalAppId is set in config.js and the REST key is saved as a GitHub secret. */
+let VID = (CFG.latestVideo && CFG.latestVideo.id) ? { ...CFG.latestVideo } : {};
+const ytId = v => /^[\w-]{11}$/.test(v.id || '') ? v.id : '';
+async function fetchLatest() {
+  const urls = [CFG.latestUrl, 'latest.json'].filter(Boolean);
+  for (const u of urls) {
+    try {
+      const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Math.floor(Date.now() / 6e4), { cache: 'no-store' });
+      if (!r.ok) continue;
+      const d = await r.json();
+      if (!d || !d.id || !d.title) continue;
+      const fresh = { id: String(d.id), title: String(d.title).slice(0, 140), url: /^https:\/\/(www\.)?youtube\.com\//.test(d.url || '') ? d.url : '' };
+      const changed = fresh.id !== VID.id;
+      VID = fresh;
+      if (!S.vidBase) { S.vidBase = fresh.id; save(); }
+      else if (S.vidBase !== fresh.id) {
+        S.vidBase = fresh.id; save();
+        // the push service already alerts closed phones; this covers people who only allowed TIME LOCK's own reminders
+        if (!pushReady && S.settings.remind && canNotify() && Notification.permission === 'granted') notify(`New from ${CFG.channelName || 'Zaymivo'}`, fresh.title, 'video-' + fresh.id);
+      }
+      if (changed && (tab === 'today' || tab === 'you') && $('#gate').hidden && $('#sheet').hidden) render();
+      return;
+    } catch (e) {}
+  }
+}
+let pushReady = false, pushOn = false;
+function initPush() {
+  const id = (CFG.oneSignalAppId || '').trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async OS => {
+    try {
+      const scope = new URL('./', location.href).pathname;
+      await OS.init({ appId: id, serviceWorkerPath: new URL('sw.js', location.href).pathname.slice(1), serviceWorkerParam: { scope }, notifyButton: { enable: false } });
+      pushReady = true; pushOn = !!OS.User.PushSubscription.optedIn;
+      OS.User.PushSubscription.addEventListener('change', () => { pushOn = !!OS.User.PushSubscription.optedIn; if (tab !== 'plan') render(); });
+      if (tab !== 'plan') render();
+    } catch (e) {}
+  });
+  const sc = document.createElement('script'); sc.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js'; sc.defer = true; document.head.append(sc);
+}
+async function turnOnAlerts() {
+  if (isIOS() && !standalone()) {
+    openSheet(`<span class="rule rg">Upload alerts</span><h2>On iPhone, add TIME LOCK to your Home Screen first.</h2>
+      <ol class="how"><li>Open this page in Safari.</li><li>Tap the Share button, then \u201cAdd to Home Screen\u201d.</li><li>Open TIME LOCK from the new icon and tap \u201cTurn on alerts\u201d again.</li></ol>
+      <div class="acts"><button class="btn pri" data-close>Got it</button></div>`);
+    return;
+  }
+  if (!pushReady || !window.OneSignal) { const sub = channelLink(); if (sub) window.open(sub, '_blank', 'noopener'); return; }
+  try {
+    await OneSignal.Notifications.requestPermission();
+    if (OneSignal.Notifications.permission) { await OneSignal.User.PushSubscription.optIn(); pushOn = true; SFX.chime(); toast('Alerts on. You\u2019ll hear about every new video.'); }
+    else toast('Alerts are blocked in your browser settings');
+  } catch (e) { toast('Couldn\u2019t turn on alerts here'); }
+  render();
+}
 function videoCard(dismissable) {
-  const v = CFG.latestVideo || {};
+  const v = VID;
   if (!v.id || !v.title) return '';
   if (dismissable && S.seenVideo === v.id) return '';
   const url = /^https:\/\//.test(v.url || '') ? v.url : '';
-  const sub = channelLink();
+  const sub = channelLink(), yid = ytId(v);
+  const thumb = yid ? `style="background:url('https://i.ytimg.com/vi/${yid}/mqdefault.jpg') center/cover"` : '';
+  const pushBtn = pushReady
+    ? (pushOn ? `<button class="btn sm grow" disabled><svg><use href="#i-check"/></svg>Alerts on</button>`
+              : `<button class="btn sm sun grow" data-act="alerts"><svg><use href="#i-bell"/></svg>Turn on alerts</button>`)
+    : (sub ? `<a class="btn sm sun grow" href="${esc(sub)}" target="_blank" rel="noopener"><svg><use href="#i-bell"/></svg>Get upload alerts</a>` : '');
   return `<section class="card">
     <div class="label" style="color:var(--sunset)"><svg width="18" height="18"><use href="#i-bell"/></svg>New from ${esc(CFG.channelName || 'Zaymivo')}${dismissable ? `<span class="grow"></span><button class="btn sm ghost" style="min-height:32px;padding:0 8px" data-act="seenvideo" aria-label="Hide">Hide</button>` : ''}</div>
-    <div class="yt">${url ? `<a class="thumb" href="${esc(url)}" target="_blank" rel="noopener" aria-label="Watch"><svg><use href="#i-play"/></svg></a>` : `<span class="thumb"><svg><use href="#i-play"/></svg></span>`}
+    <div class="yt">${url ? `<a class="thumb" ${thumb} href="${esc(url)}" target="_blank" rel="noopener" aria-label="Watch"><svg><use href="#i-play"/></svg></a>` : `<span class="thumb" ${thumb}><svg><use href="#i-play"/></svg></span>`}
       <div><b>${esc(v.title)}</b><p class="sub" style="font-size:14px">${url ? 'Watch it, then lock your next task.' : 'Video link coming soon.'}</p></div></div>
     <div class="row" style="margin-top:14px">
       ${url ? `<a class="btn sm grow" href="${esc(url)}" target="_blank" rel="noopener"><svg><use href="#i-play"/></svg>Watch</a>` : ''}
-      ${sub ? `<a class="btn sm sun grow" href="${esc(sub)}" target="_blank" rel="noopener"><svg><use href="#i-bell"/></svg>Get upload alerts</a>`
-            : `<button class="btn sm grow" disabled><svg><use href="#i-bell"/></svg>Channel link coming soon</button>`}
+      ${pushBtn}
     </div>
-    <p class="note">Upload alerts come from YouTube: subscribe, tap the bell and pick \u201cAll\u201d.</p>
+    <p class="note">${pushReady ? `Turn on alerts and your phone pings you the moment a new video is up, even with TIME LOCK closed.${sub ? ` Or <a href="${esc(sub)}" target="_blank" rel="noopener" style="color:var(--mute)">subscribe on YouTube</a>.` : ''}` : 'Upload alerts come from YouTube: subscribe, tap the bell and pick \u201cAll\u201d.'}</p>
   </section>`;
 }
 let installEvt = null;
@@ -582,7 +646,7 @@ function schedule() {
 async function notify(title, body, tag) {
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
-    const opt = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', vibrate: [80, 40, 80], data: { url: './?go=today' } };
+    const opt = { body, tag, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', vibrate: [80, 40, 80], data: { url: './?go=today', tl: 1 } };
     if (reg) await reg.showNotification(title, opt); else new Notification(title, opt);
   } catch (e) {}
 }
@@ -1026,6 +1090,7 @@ const ACT = {
         : '<li>Open the browser menu (\u22ee).</li><li>Tap \u201cAdd to Home screen\u201d or \u201cInstall app\u201d.</li>'}</ol>
       <div class="acts"><button class="btn pri" data-close>Got it</button><button class="btn ghost" data-act="hideinstall">Don\u2019t show again</button></div>`);
   },
+  alerts: () => turnOnAlerts(),
   hideinstall: () => { S.installHidden = true; save(); closeSheet(); render(); },
   backup: async () => {
     const data = JSON.stringify(S, null, 1), blob = new Blob([data], { type: 'application/json' });
@@ -1098,4 +1163,8 @@ go(q || (S.pledged && !upcoming().length && !taskOn(today()) ? 'plan' : 'today')
 if (!S.pledged) splash('gate');
 else if (ticking()) splash('app'); // returning: one tap starts the clock with sound (mute the clock to skip this)
 schedule();
+initPush();
+fetchLatest();
+setInterval(fetchLatest, 30 * 60e3);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fetchLatest(); });
 })();
